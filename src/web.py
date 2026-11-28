@@ -40,45 +40,65 @@ def _render_page(banner: str = "") -> str:
     chain_valid, chain_count = verify_audit_chain(DB_PATH)
     recent_audit = list(reversed(get_audit_events(DB_PATH)[-12:]))
 
-    banner_html = (
-        f'<div class="banner">{html.escape(banner)}</div>' if banner else ""
+    total_bills = len(bills)
+    flagged_count = sum(1 for b in bills if "FLAGGED" in (b.get("status") or ""))
+    pending_count = sum(
+        1 for b in bills if (b.get("status") or "") in {"FLAGGED_FOR_REVIEW", "READY_FOR_APPROVAL"}
     )
+
+    banner_html = ""
+    if banner:
+        alert_cls = "banner-warn" if ("KILL SWITCH" in banner.upper() or "STOPPED" in banner.upper() or "ALERT" in banner.upper()) else "banner-ok"
+        banner_html = f'<div class="banner {alert_cls}"><span>{html.escape(banner)}</span></div>'
 
     rows_html = []
     for b in bills:
-        anomalies = ", ".join(json.loads(b.get("anomalies_json") or "[]")) or "None"
+        raw_flags = json.loads(b.get("anomalies_json") or "[]")
+        if raw_flags:
+            flags_cell = "".join(
+                f'<span class="flag-chip">{html.escape(f)}</span>' for f in raw_flags
+            )
+        else:
+            flags_cell = '<span class="clean-chip">Clean / No Anomalies</span>'
+
         pay_ref = (b.get("payment_ref") or "").strip()
-        pay_line = f"<br><small class=\"muted\">Pay Ref: {html.escape(pay_ref)}</small>" if pay_ref else ""
+        pay_line = f'<div class="sub-meta">Pay Ref: <code>{html.escape(pay_ref)}</code></div>' if pay_ref else ""
+
         status = b["status"]
-        badge_cls = (
-            "badge-flagged"
-            if "FLAGGED" in status or status == "REJECTED"
-            else "badge-approved"
-            if status == "APPROVED"
-            else "badge-pending"
-        )
-        actions_html = ""
+        if status == "APPROVED":
+            badge_html = '<span class="status-pill pill-approved">Approved</span>'
+        elif status == "REJECTED":
+            badge_html = '<span class="status-pill pill-rejected">Rejected</span>'
+        elif "FLAGGED" in status:
+            badge_html = '<span class="status-pill pill-flagged">Needs Review</span>'
+        else:
+            badge_html = '<span class="status-pill pill-ready">Ready</span>'
+
         if status in {"FLAGGED_FOR_REVIEW", "READY_FOR_APPROVAL"}:
             actions_html = f"""
-            <form method="post" action="/decision" style="display:inline;">
+            <form method="post" action="/decision" class="inline-form">
               <input type="hidden" name="bill_id" value="{b['id']}">
-              <button name="decision" value="APPROVED" class="btn-approve">Approve</button>
-              <button name="decision" value="REJECTED" class="btn-reject">Reject</button>
+              <button name="decision" value="APPROVED" class="btn-sm btn-approve" type="submit">Approve</button>
+              <button name="decision" value="REJECTED" class="btn-sm btn-reject" type="submit">Reject</button>
             </form>
             """
         else:
-            actions_html = '<span class="muted">Finalized</span>'
+            actions_html = '<span class="done-tag">Logged</span>'
 
         rows_html.append(
             f"""
             <tr>
-              <td>#{b['id']}</td>
-              <td><strong>{html.escape(b['vendor'])}</strong><br><small>{html.escape(b.get('invoice_no') or 'N/A')}</small>{pay_line}</td>
-              <td>{b['amount']:.2f} {html.escape(b['currency'])}</td>
-              <td>{html.escape(b.get('due_date') or 'N/A')}</td>
-              <td>{html.escape(anomalies)}</td>
-              <td><span class="badge {badge_cls}">{html.escape(status)}</span></td>
-              <td>{actions_html}</td>
+              <td class="id-col">#{b['id']}</td>
+              <td>
+                <div class="vendor-name">{html.escape(b['vendor'])}</div>
+                <div class="sub-meta">Inv: {html.escape(b.get('invoice_no') or 'N/A')} &bull; {html.escape(b.get('category') or 'bill')}</div>
+                {pay_line}
+              </td>
+              <td class="amt-col">{b['amount']:.2f} <span class="curr">{html.escape(b['currency'])}</span></td>
+              <td>{html.escape(b.get('due_date') or 'Not set')}</td>
+              <td><div class="flags-wrap">{flags_cell}</div></td>
+              <td>{badge_html}</td>
+              <td class="action-col">{actions_html}</td>
             </tr>
             """
         )
@@ -86,7 +106,7 @@ def _render_page(banner: str = "") -> str:
     table_body = (
         "\n".join(rows_html)
         if rows_html
-        else '<tr><td colspan="7" class="muted">No bills logged yet. Click Run Agent above.</td></tr>'
+        else '<tr><td colspan="7" class="empty-state">No bills in memory yet. Drop a bill below or click <strong>Run Agent</strong> to get started.</td></tr>'
     )
 
     drafts_html = []
@@ -94,7 +114,10 @@ def _render_page(banner: str = "") -> str:
         drafts_html.append(
             f"""
             <details class="draft-card">
-              <summary>{html.escape(path_str)}</summary>
+              <summary>
+                <span class="draft-file">{html.escape(path_str)}</span>
+                <span class="draft-tag">Draft Only &bull; No Auto-Send</span>
+              </summary>
               <pre>{html.escape(content)}</pre>
             </details>
             """
@@ -102,15 +125,15 @@ def _render_page(banner: str = "") -> str:
 
     audit_rows = []
     for ev in recent_audit:
-        bill_label = f"#{ev['bill_id']}" if ev.get("bill_id") is not None else "-"
+        bill_label = f"Bill #{ev['bill_id']}" if ev.get("bill_id") is not None else "System"
         audit_rows.append(
             f"""
             <tr>
-              <td>{ev['seq']}</td>
-              <td><strong>{html.escape(ev['event_type'])}</strong></td>
+              <td class="id-col">{ev['seq']}</td>
+              <td><span class="event-pill">{html.escape(ev['event_type'])}</span></td>
               <td>{html.escape(bill_label)}</td>
-              <td><code>{html.escape((ev.get('entry_hash') or '')[:14])}...</code></td>
-              <td><small class="muted">{html.escape(ev.get('created_at') or '')}</small></td>
+              <td><code class="hash-code">{html.escape((ev.get('entry_hash') or '')[:16])}…</code></td>
+              <td class="sub-meta">{html.escape((ev.get('created_at') or '')[:19].replace('T', ' '))} UTC</td>
             </tr>
             """
         )
@@ -118,123 +141,604 @@ def _render_page(banner: str = "") -> str:
     audit_body = (
         "\n".join(audit_rows)
         if audit_rows
-        else '<tr><td colspan="5" class="muted">No audit events recorded yet.</td></tr>'
+        else '<tr><td colspan="5" class="empty-state">No hash-chained audit events yet. Run the agent or approve/reject a bill to log events.</td></tr>'
     )
 
-    chain_badge = (
-        f'<span class="badge badge-approved">VERIFIED ({chain_count} events)</span>'
+    chain_pill = (
+        f'<span class="status-pill pill-approved">Hash Chain Intact &bull; {chain_count} Events</span>'
         if chain_valid
-        else f'<span class="badge badge-flagged">CHAIN BROKEN ({chain_count} events)</span>'
+        else f'<span class="status-pill pill-rejected">Hash Mismatch &bull; {chain_count} Events</span>'
+    )
+
+    kill_status_pill = (
+        '<span class="status-pill pill-rejected">Kill Switch ARMED (Runs Halted)</span>'
+        if kill_active
+        else '<span class="status-pill pill-approved">System Armed &amp; Ready</span>'
     )
 
     return f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>PaperTrail — Autonomous Bill &amp; Contract Governance</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZeroLoop PaperTrail — Billing &amp; Contract Guard</title>
   <style>
-    body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }}
-    .container {{ max-width: 1080px; margin: 0 auto; }}
-    h1 {{ margin: 0 0 4px; font-size: 1.75rem; }}
-    .subtitle {{ color: #94a3b8; margin-bottom: 20px; }}
-    .banner {{ background: #1e293b; border-left: 4px solid #38bdf8; padding: 12px 16px; border-radius: 6px; margin-bottom: 18px; }}
-    .controls {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }}
-    button {{ cursor: pointer; border: none; border-radius: 6px; padding: 9px 14px; font-weight: 600; font-size: 0.9rem; }}
-    .btn-primary {{ background: #38bdf8; color: #0f172a; }}
-    .btn-live {{ background: #a855f7; color: #fff; }}
-    .btn-trap {{ background: #f59e0b; color: #0f172a; }}
-    .btn-kill-on {{ background: #ef4444; color: #fff; }}
-    .btn-kill-off {{ background: #22c55e; color: #0f172a; }}
-    .btn-approve {{ background: #22c55e; color: #0f172a; padding: 5px 10px; font-size: 0.8rem; }}
-    .btn-reject {{ background: #ef4444; color: #fff; padding: 5px 10px; font-size: 0.8rem; margin-left: 4px; }}
-    .card {{ background: #1e293b; border-radius: 10px; padding: 18px; margin-bottom: 22px; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 0.92rem; }}
-    th, td {{ text-align: left; padding: 10px 8px; border-bottom: 1px solid #334155; }}
-    th {{ color: #94a3b8; font-weight: 600; }}
-    .badge {{ padding: 3px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }}
-    .badge-flagged {{ background: rgba(239,68,68,0.2); color: #fca5a5; }}
-    .badge-pending {{ background: rgba(245,158,11,0.2); color: #fcd34d; }}
-    .badge-approved {{ background: rgba(34,197,94,0.2); color: #86efac; }}
-    .muted {{ color: #94a3b8; }}
-    textarea, input[type=text] {{ width: 100%; box-sizing: border-box; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 8px; margin-top: 6px; margin-bottom: 10px; font-family: inherit; }}
-    .draft-card {{ background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 10px; margin-bottom: 8px; }}
-    summary {{ cursor: pointer; font-weight: 600; color: #38bdf8; }}
-    pre {{ white-space: pre-wrap; font-size: 0.85rem; color: #cbd5e1; margin-top: 8px; }}
+    :root {{
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --violet: #7c3aed;
+      --amber: #d97706;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --amber-bg: #fffbeb;
+      --blue-bg: #eff6ff;
+      --radius: 14px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 25px -12px rgba(15, 23, 42, 0.08);
+    }}
+
+    * {{ box-sizing: border-box; }}
+
+    body {{
+      margin: 0;
+      background: radial-gradient(circle at top left, #eef2ff 0%, var(--bg) 45%, #f8fafc 100%);
+      color: var(--ink);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+      padding: 28px 18px 64px;
+    }}
+
+    .shell {{
+      max-width: 1140px;
+      margin: 0 auto;
+    }}
+
+    /* Top Hero */
+    .hero {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }}
+
+    .hero-top {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }}
+
+    .brand-kicker {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--primary);
+      background: var(--blue-bg);
+      padding: 5px 11px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }}
+
+    h1 {{
+      margin: 0;
+      font-size: 1.95rem;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+    }}
+
+    .hero-sub {{
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.98rem;
+      max-width: 680px;
+    }}
+
+    /* 3-Step Explainer Strip */
+    .steps-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }}
+
+    .step-box {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }}
+
+    .step-num {{
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }}
+
+    .step-title {{
+      font-weight: 700;
+      font-size: 0.92rem;
+      margin: 2px 0;
+    }}
+
+    .step-desc {{
+      font-size: 0.83rem;
+      color: var(--muted);
+      margin: 0;
+    }}
+
+    /* KPI Strip */
+    .kpi-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }}
+
+    .kpi-card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }}
+
+    .kpi-label {{
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }}
+
+    .kpi-val {{
+      font-size: 1.65rem;
+      font-weight: 800;
+      margin-top: 4px;
+      letter-spacing: -0.02em;
+    }}
+
+    /* Action Bar */
+    .toolbar {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }}
+
+    .inline-form {{
+      display: inline-flex;
+      gap: 6px;
+      margin: 0;
+    }}
+
+    button {{
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 0.88rem;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 15px;
+      cursor: pointer;
+      transition: transform 0.08s ease, filter 0.15s ease;
+    }}
+
+    button:active {{ transform: scale(0.98); }}
+    button:hover {{ filter: brightness(0.96); }}
+
+    .btn-primary {{ background: var(--primary); color: #fff; }}
+    .btn-live {{ background: var(--violet); color: #fff; }}
+    .btn-trap {{ background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }}
+    .btn-kill-on {{ background: var(--red-bg); color: var(--red); border: 1px solid #fecaca; }}
+    .btn-kill-off {{ background: var(--green); color: #fff; }}
+
+    .btn-sm {{ padding: 6px 11px; font-size: 0.8rem; border-radius: 8px; }}
+    .btn-approve {{ background: var(--green); color: #fff; }}
+    .btn-reject {{ background: var(--red-bg); color: var(--red); border: 1px solid #fecaca; }}
+
+    /* Banner */
+    .banner {{
+      border-radius: 12px;
+      padding: 13px 18px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      margin-bottom: 20px;
+      border: 1px solid transparent;
+    }}
+
+    .banner-ok {{ background: var(--blue-bg); color: #1e40af; border-color: #bfdbfe; }}
+    .banner-warn {{ background: var(--red-bg); color: #991b1b; border-color: #fecaca; }}
+
+    /* Cards & Tables */
+    .card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+    }}
+
+    .card-head {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }}
+
+    .card-title {{
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }}
+
+    .card-sub {{
+      margin: 2px 0 0;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }}
+
+    .table-wrap {{ overflow-x: auto; }}
+
+    table {{
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }}
+
+    th {{
+      text-align: left;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 700;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }}
+
+    td {{
+      padding: 13px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }}
+
+    tr:last-child td {{ border-bottom: none; }}
+    tr:hover td {{ background: #fafbff; }}
+
+    .id-col {{ color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }}
+    .vendor-name {{ font-weight: 700; color: var(--ink); }}
+    .sub-meta {{ font-size: 0.8rem; color: var(--muted); margin-top: 2px; }}
+    .amt-col {{ font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+    .curr {{ font-size: 0.78rem; color: var(--muted); font-weight: 600; }}
+    .action-col {{ white-space: nowrap; }}
+    .done-tag {{ font-size: 0.8rem; color: var(--muted); font-weight: 600; }}
+
+    .flags-wrap {{ display: flex; flex-wrap: wrap; gap: 5px; }}
+    .flag-chip {{
+      background: var(--red-bg);
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      font-size: 0.73rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }}
+
+    .clean-chip {{
+      background: var(--green-bg);
+      color: #047857;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }}
+
+    .status-pill {{
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }}
+
+    .pill-approved {{ background: var(--green-bg); color: #047857; border: 1px solid #a7f3d0; }}
+    .pill-rejected {{ background: var(--red-bg); color: #b91c1c; border: 1px solid #fecaca; }}
+    .pill-flagged {{ background: var(--amber-bg); color: #b45309; border: 1px solid #fde68a; }}
+    .pill-ready {{ background: var(--blue-bg); color: #1d4ed8; border: 1px solid #bfdbfe; }}
+
+    .event-pill {{
+      background: #f1f5f9;
+      color: #1e293b;
+      border: 1px solid #cbd5e1;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }}
+
+    .hash-code {{
+      background: #f1f5f9;
+      color: #334155;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.8rem;
+    }}
+
+    /* Form */
+    .form-grid {{
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }}
+
+    label {{
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }}
+
+    input[type=text], textarea {{
+      width: 100%;
+      background: var(--surface-subtle);
+      color: var(--ink);
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }}
+
+    input[type=text]:focus, textarea:focus {{
+      outline: none;
+      border-color: var(--primary);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }}
+
+    /* Drafts */
+    .draft-card {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 10px;
+    }}
+
+    summary {{
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--ink);
+    }}
+
+    .draft-file {{ color: var(--primary); }}
+    .draft-tag {{
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: #fff;
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }}
+
+    pre {{
+      margin: 12px 0 0;
+      padding: 14px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }}
+
+    .empty-state {{
+      text-align: center;
+      color: var(--muted);
+      padding: 24px 12px;
+    }}
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>PaperTrail <span style="color:#38bdf8;">(ZeroLoop)</span></h1>
-    <div class="subtitle">Autonomous Bill, Renewal &amp; Contract Governance &bull; Human-in-the-Loop Control Plane</div>
+  <div class="shell">
+    <section class="hero">
+      <div class="hero-top">
+        <div>
+          <div class="brand-kicker">ZeroLoop &bull; PaperTrail Governance</div>
+          <h1>Bill, Renewal &amp; Contract Guard</h1>
+          <p class="hero-sub">
+            Catches suspicious payment account switches, sneaky price hikes, duplicate bills, and prompt injections before a single rupee or dollar moves.
+          </p>
+        </div>
+        <div>{kill_status_pill}</div>
+      </div>
+
+      <div class="steps-grid">
+        <div class="step-box">
+          <div class="step-num">Step 1 &bull; Sanitize</div>
+          <div class="step-title">Strip Hidden Traps</div>
+          <div class="step-desc">Neutralizes prompt injections and isolates untrusted text before parsing.</div>
+        </div>
+        <div class="step-box">
+          <div class="step-num">Step 2 &bull; Verify</div>
+          <div class="step-title">Rule + History Checks</div>
+          <div class="step-desc">Flags price jumps, payment changes, bad math, duplicates, and urgent renewals.</div>
+        </div>
+        <div class="step-box">
+          <div class="step-num">Step 3 &bull; Human Gate</div>
+          <div class="step-title">You Decide, Never Auto-Pay</div>
+          <div class="step-desc">Every action draft stays in outbox for human approval with a hash-chained log.</div>
+        </div>
+      </div>
+    </section>
+
     {banner_html}
 
-    <div class="controls">
-      <form method="post" action="/run">
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Tracked Bills</div>
+        <div class="kpi-val">{total_bills}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Flagged Anomalies</div>
+        <div class="kpi-val" style="color: var(--amber);">{flagged_count}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Awaiting Decision</div>
+        <div class="kpi-val" style="color: var(--primary);">{pending_count}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Audit Log Status</div>
+        <div class="kpi-val" style="font-size: 1rem; margin-top: 9px;">{chain_pill}</div>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <form method="post" action="/run" class="inline-form">
         <input type="hidden" name="mode" value="mock">
         <button class="btn-primary" type="submit">Run Agent (Mock)</button>
       </form>
-      <form method="post" action="/run">
+      <form method="post" action="/run" class="inline-form">
         <input type="hidden" name="mode" value="live">
         <button class="btn-live" type="submit">Run Agent (Live Gemini)</button>
       </form>
-      <form method="post" action="/run">
+      <form method="post" action="/run" class="inline-form">
         <input type="hidden" name="mode" value="trap">
-        <button class="btn-trap" type="submit">Run Adversarial Trap Pack</button>
+        <button class="btn-trap" type="submit">Run Trap Pack Demo</button>
       </form>
-      <form method="post" action="/kill-switch">
+      <form method="post" action="/kill-switch" class="inline-form" style="margin-left:auto;">
         <button class="{'btn-kill-off' if kill_active else 'btn-kill-on'}" type="submit">
-          {'Disable Kill Switch (Currently ARMED)' if kill_active else 'Arm Emergency Kill Switch'}
+          {'Disable Kill Switch' if kill_active else 'Arm Kill Switch'}
         </button>
       </form>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Human Approval Queue (SQLite Memory)</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th><th>Vendor / Ref</th><th>Amount</th><th>Due Date</th><th>Flags</th><th>Status</th><th>Human Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {table_body}
-        </tbody>
-      </table>
-    </div>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Review &amp; Approval Queue</h2>
+          <p class="card-sub">Flagged items highlight risks so you can approve or reject safely.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Vendor &amp; Invoice</th>
+              <th>Amount</th>
+              <th>Due Date</th>
+              <th>Risk Flags</th>
+              <th>Status</th>
+              <th>Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            {table_body}
+          </tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Ingest New Bill / Notice into Inbox</h2>
-      <form method="post" action="/ingest">
-        <label>Filename (e.g., <code>internet_dec.txt</code>)</label>
-        <input type="text" name="filename" value="notice_new.txt" required>
-        <label>Document Content (supports any language + untrusted text sanitization)</label>
-        <textarea name="content" rows="5" required>Vendor: CloudStream Pro
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Test a New Bill or Notice</h2>
+          <p class="card-sub">Paste any bill text (even with sneaky instructions) and run the agent immediately.</p>
+        </div>
+      </div>
+      <form method="post" action="/ingest" class="form-grid">
+        <div>
+          <label for="filename">Filename</label>
+          <input id="filename" type="text" name="filename" value="notice_new.txt" required>
+        </div>
+        <div>
+          <label for="content">Bill / Notice Text</label>
+          <textarea id="content" name="content" rows="5" required>Vendor: CloudStream Pro
 Invoice No: CSP-2026-12
 Amount: 1499 INR
 Due Date: 2026-12-03
 Category: subscription</textarea>
-        <button class="btn-primary" type="submit">Save to Inbox &amp; Run Agent</button>
+        </div>
+        <div>
+          <button class="btn-primary" type="submit">Add to Inbox &amp; Analyze</button>
+        </div>
       </form>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Generated Outbox Action Packages (<code>PENDING_HUMAN_APPROVAL</code>)</h2>
-      {''.join(drafts_html) if drafts_html else '<p class="muted">No drafts generated yet.</p>'}
-    </div>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Prepared Action Drafts</h2>
+          <p class="card-sub">Human-reviewable dispute/payment summaries with source evidence — nothing is sent automatically.</p>
+        </div>
+      </div>
+      {''.join(drafts_html) if drafts_html else '<p class="empty-state">No action drafts generated yet.</p>'}
+    </section>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Append-Only Audit Trail &nbsp; {chain_badge}</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>#</th><th>Event Type</th><th>Bill</th><th>Hash Chain</th><th>Timestamp</th>
-          </tr>
-        </thead>
-        <tbody>
-          {audit_body}
-        </tbody>
-      </table>
-    </div>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Tamper-Evident Audit Trail</h2>
+          <p class="card-sub">Append-only SQLite log where every event is SHA-256 linked to the previous entry.</p>
+        </div>
+        <div>{chain_pill}</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Event</th>
+              <th>Target</th>
+              <th>Chain Hash</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {audit_body}
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 </body>
 </html>"""
