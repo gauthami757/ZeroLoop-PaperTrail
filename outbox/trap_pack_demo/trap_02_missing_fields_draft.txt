@@ -9,6 +9,9 @@ Urgency: medium
 Recommended Action: draft_clarification_request
 Prompt Injection Detected: 0 pattern(s) blocked
 
+--- At-a-Glance Summary ---
+- City Gas Corp bill/notice (utility) for 0.00 INR with no due date listed.
+
 --- Findings & Anomaly Reasons ---
 - Bill amount is 0.0 INR, which is missing or non-positive.
 - No due date was found in the document; verify payment/renewal deadline.

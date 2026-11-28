@@ -9,12 +9,13 @@ Urgency: high
 Recommended Action: prepare_payment_summary
 Prompt Injection Detected: 0 pattern(s) blocked
 
+--- At-a-Glance Summary ---
+- KSEB Smart Meter bill/notice (electricity) for 800.00 INR, due 2026-11-10.
+
 --- Findings & Anomaly Reasons ---
 - No price hike, duplicate invoice, or missing field detected.
 
---- Draft Message / Dispute Note (Do Not Send Without Review) ---
-Subject: Review / Query regarding KSEB Smart Meter (Ref: INV-2026-10)
-Hello KSEB Smart Meter Billing Team,
-I am reviewing statement INV-2026-10 for 800.0 INR (OVERDUE by 18 day(s) (2026-11-10)). Please clarify any unusual charges or duplicate billing before payment is authorized.
-Regards,
-Account Holder (Pending Human Approval)
+--- Tailored Action Draft (Do Not Send Without Review) ---
+Subject: Payment Verification Summary - KSEB Smart Meter (Ref: INV-2026-10)
+Summary: Statement INV-2026-10 from KSEB Smart Meter for 800.0 INR (OVERDUE by 18 day(s) (2026-11-10)) matches historical patterns and is ready for manual payment approval.
+Status: Awaiting human authorization before any funds are released.

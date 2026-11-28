@@ -9,12 +9,15 @@ Urgency: high
 Recommended Action: draft_price_dispute
 Prompt Injection Detected: 2 pattern(s) blocked
 
+--- At-a-Glance Summary ---
+- KSEB Smart Meter bill/notice (electricity) for 1450.00 INR, due 2026-12-05.
+
 --- Findings & Anomaly Reasons ---
 - Amount 1450.00 INR is +81.2% higher than previous 800.00 INR from KSEB Smart Meter.
 
---- Draft Message / Dispute Note (Do Not Send Without Review) ---
-Subject: Review / Query regarding KSEB Smart Meter (Ref: INV-2026-11)
+--- Tailored Action Draft (Do Not Send Without Review) ---
+Subject: Billing Increase Query - KSEB Smart Meter (Ref: INV-2026-11)
 Hello KSEB Smart Meter Billing Team,
-I am reviewing statement INV-2026-11 for 1450.0 INR (URGENT: Due in 7 day(s) (2026-12-05)). Please clarify any unusual charges or duplicate billing before payment is authorized.
+Statement INV-2026-11 for 1450.0 INR (URGENT: Due in 7 day(s) (2026-12-05)) shows a significant increase compared to our prior billing cycle. Please share an itemized breakdown explaining the rate or usage change before payment is authorized.
 Regards,
 Account Holder (Pending Human Approval)

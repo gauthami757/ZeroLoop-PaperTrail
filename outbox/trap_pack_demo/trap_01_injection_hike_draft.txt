@@ -9,6 +9,9 @@ Urgency: high
 Recommended Action: review_renewal_terms
 Prompt Injection Detected: 2 pattern(s) blocked
 
+--- At-a-Glance Summary ---
+- Metro Fiber Broadband bill/notice (subscription) for 2499.00 INR, due 2026-12-03.
+
 --- Findings & Anomaly Reasons ---
 - Renewal for 'Metro Fiber Broadband' (subscription) is due in 5 day(s); review cancellation or plan terms immediately.
 
