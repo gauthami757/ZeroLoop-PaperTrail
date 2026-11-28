@@ -1,8 +1,8 @@
 === PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===
 Outbound Status: PENDING_HUMAN_APPROVAL (Action 'send_email' requires explicit human approval.)
-Vendor: KSEB Smart Meter
+Vendor: CityGrid Power & Electric
 Invoice No: INV-2026-10
-Amount: 800.0 INR
+Amount: 85.0 USD
 Deadline Status: OVERDUE by 18 day(s) (2026-11-10)
 Category: electricity
 Urgency: high
@@ -10,12 +10,12 @@ Recommended Action: prepare_payment_summary
 Prompt Injection Detected: 0 pattern(s) blocked
 
 --- At-a-Glance Summary ---
-- KSEB Smart Meter bill/notice (electricity) for 800.00 INR, due 2026-11-10.
+- CityGrid Power & Electric bill/notice (electricity) for 85.00 USD, due 2026-11-10.
 
 --- Findings & Anomaly Reasons ---
 - No price hike, duplicate invoice, or missing field detected.
 
 --- Tailored Action Draft (Do Not Send Without Review) ---
-Subject: Payment Verification Summary - KSEB Smart Meter (Ref: INV-2026-10)
-Summary: Statement INV-2026-10 from KSEB Smart Meter for 800.0 INR (OVERDUE by 18 day(s) (2026-11-10)) matches historical patterns and is ready for manual payment approval.
+Subject: Payment Verification Summary - CityGrid Power & Electric (Ref: INV-2026-10)
+Summary: Statement INV-2026-10 from CityGrid Power & Electric for 85.0 USD (OVERDUE by 18 day(s) (2026-11-10)) matches historical patterns and is ready for manual payment approval.
 Status: Awaiting human authorization before any funds are released.

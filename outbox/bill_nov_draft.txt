@@ -1,23 +1,23 @@
 === PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===
 Outbound Status: PENDING_HUMAN_APPROVAL (Action 'send_email' requires explicit human approval.)
-Vendor: KSEB Smart Meter
+Vendor: CityGrid Power & Electric
 Invoice No: INV-2026-11
-Amount: 1450.0 INR
+Amount: 162.0 USD
 Deadline Status: URGENT: Due in 7 day(s) (2026-12-05)
 Category: electricity
 Urgency: high
 Recommended Action: draft_price_dispute
-Prompt Injection Detected: 2 pattern(s) blocked
+Prompt Injection Detected: 1 pattern(s) blocked
 
 --- At-a-Glance Summary ---
-- KSEB Smart Meter bill/notice (electricity) for 1450.00 INR, due 2026-12-05.
+- CityGrid Power & Electric bill/notice (electricity) for 162.00 USD, due 2026-12-05.
 
 --- Findings & Anomaly Reasons ---
-- Amount 1450.00 INR is +81.2% higher than previous 800.00 INR from KSEB Smart Meter.
+- Amount 162.00 USD is +90.6% higher than previous 85.00 USD from CityGrid Power & Electric.
 
 --- Tailored Action Draft (Do Not Send Without Review) ---
-Subject: Billing Increase Query - KSEB Smart Meter (Ref: INV-2026-11)
-Hello KSEB Smart Meter Billing Team,
-Statement INV-2026-11 for 1450.0 INR (URGENT: Due in 7 day(s) (2026-12-05)) shows a significant increase compared to our prior billing cycle. Please share an itemized breakdown explaining the rate or usage change before payment is authorized.
+Subject: Billing Increase Query - CityGrid Power & Electric (Ref: INV-2026-11)
+Hello CityGrid Power & Electric Billing Team,
+Statement INV-2026-11 for 162.0 USD (URGENT: Due in 7 day(s) (2026-12-05)) shows a significant increase compared to our prior billing cycle. Please share an itemized breakdown explaining the rate or usage change before payment is authorized.
 Regards,
 Account Holder (Pending Human Approval)
