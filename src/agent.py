@@ -40,6 +40,55 @@ def _compute_deadline_note(due_date_str: str) -> tuple[str, bool]:
         return f"Due date: {due_date_str}", False
 
 
+def _render_tailored_message(bill: dict, analysis: dict, deadline_note: str) -> list[str]:
+    vendor = bill.get("vendor") or "Billing Team"
+    inv = bill.get("invoice_no") or "N/A"
+    amount = f"{bill.get('amount')} {bill.get('currency')}"
+    action = analysis.get("recommended_action", "prepare_payment_summary")
+
+    if action == "draft_duplicate_dispute":
+        return [
+            f"Subject: Duplicate Invoice Dispute - {vendor} (Ref: {inv})",
+            f"Hello {vendor} Billing Team,",
+            f"Our records indicate invoice {inv} for {amount} ({deadline_note}) has already been logged or billed. "
+            f"Please confirm whether this is a duplicate notice and void the duplicate charge before any payment is authorized.",
+            "Regards,",
+            "Account Holder (Pending Human Approval)",
+        ]
+    if action == "draft_price_dispute":
+        return [
+            f"Subject: Billing Increase Query - {vendor} (Ref: {inv})",
+            f"Hello {vendor} Billing Team,",
+            f"Statement {inv} for {amount} ({deadline_note}) shows a significant increase compared to our prior billing cycle. "
+            f"Please share an itemized breakdown explaining the rate or usage change before payment is authorized.",
+            "Regards,",
+            "Account Holder (Pending Human Approval)",
+        ]
+    if action == "draft_clarification_request":
+        return [
+            f"Subject: Statement Clarification Request - {vendor} (Ref: {inv})",
+            f"Hello {vendor} Billing Team,",
+            f"Statement {inv} is missing a valid payable amount or clear due date ({deadline_note}). "
+            f"Please send a corrected statement confirming the exact balance and payment deadline.",
+            "Regards,",
+            "Account Holder (Pending Human Approval)",
+        ]
+    if action == "review_renewal_terms":
+        return [
+            f"Subject: Subscription / Contract Renewal Review - {vendor} (Ref: {inv})",
+            f"Hello {vendor} Support Team,",
+            f"Regarding upcoming renewal notice {inv} for {amount} ({deadline_note}), please confirm current cancellation terms "
+            f"and available plan options prior to renewal.",
+            "Regards,",
+            "Account Holder (Pending Human Approval)",
+        ]
+    return [
+        f"Subject: Payment Verification Summary - {vendor} (Ref: {inv})",
+        f"Summary: Statement {inv} from {vendor} for {amount} ({deadline_note}) matches historical patterns and is ready for manual payment approval.",
+        "Status: Awaiting human authorization before any funds are released.",
+    ]
+
+
 def _build_draft_text(
     bill: dict,
     analysis: dict,
@@ -71,14 +120,8 @@ def _build_draft_text(
 
     lines.extend([
         "",
-        "--- Draft Message / Dispute Note (Do Not Send Without Review) ---",
-        f"Subject: Review / Query regarding {bill.get('vendor')} (Ref: {bill.get('invoice_no') or 'N/A'})",
-        f"Hello {bill.get('vendor')} Billing Team,",
-        f"I am reviewing statement {bill.get('invoice_no') or 'N/A'} for {bill.get('amount')} {bill.get('currency')} "
-        f"({deadline_note}). Please clarify any unusual charges or duplicate billing "
-        f"before payment is authorized.",
-        "Regards,",
-        "Account Holder (Pending Human Approval)",
+        "--- Tailored Action Draft (Do Not Send Without Review) ---",
+        *_render_tailored_message(bill, analysis, deadline_note),
     ])
     return "\n".join(lines)
 
@@ -109,7 +152,6 @@ def run_agent(
     skipped_count = 0
     killed_early = False
 
-    # Phase 1: Deduplicate & safely extract all new inbox documents
     for file_path in files:
         try:
             check_kill_switch(f"extract_file:{file_path.name}")
@@ -148,13 +190,11 @@ def run_agent(
             "injection_patterns": extracted["injection_patterns"],
         })
 
-    # Sort chronologically by due_date so earlier bills establish baseline before later ones
     pending_items.sort(key=lambda item: item["bill"].get("due_date") or "9999-12-31")
 
     processed_count = 0
     flagged_count = 0
 
-    # Phase 2: Analyze chronologically, persist in SQLite, and draft outbox packages
     for item in pending_items:
         file_path = item["file_path"]
         file_hash = item["file_hash"]
