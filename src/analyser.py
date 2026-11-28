@@ -1,10 +1,25 @@
+from datetime import date, datetime, timezone
 from pathlib import Path
+
 from src.storage import DB_PATH, get_vendor_history, has_duplicate_invoice
+
+RENEWAL_CATEGORIES = {"subscription", "renewal", "contract"}
+
+
+def _days_until_due(due_date_str: str) -> int | None:
+    if not due_date_str:
+        return None
+    try:
+        due = date.fromisoformat(due_date_str[:10])
+        today = datetime.now(timezone.utc).date()
+        return (due - today).days
+    except ValueError:
+        return None
 
 
 def analyze_bill(bill: dict, db_path: Path = DB_PATH) -> dict:
     """
-    Compare a parsed bill against historical vendor records and basic sanity rules.
+    Compare a parsed bill against historical vendor records, renewal rules, and sanity checks.
     Returns a dict with 'anomalies', 'reasons', 'recommended_action', and 'urgency'.
     """
     vendor = (bill.get("vendor") or "Unknown Vendor").strip()
@@ -49,6 +64,19 @@ def analyze_bill(bill: dict, db_path: Path = DB_PATH) -> dict:
                     f"{prev_amount:.2f} {currency} from {vendor}; verify partial billing or credit."
                 )
 
+    days_left = _days_until_due(due_date)
+    if category in RENEWAL_CATEGORIES:
+        anomalies.append("RENEWAL_NOTICE")
+        if days_left is not None and days_left <= 14:
+            reasons.append(
+                f"Renewal for '{vendor}' ({category}) is due in {days_left} day(s); "
+                f"review cancellation or plan terms immediately."
+            )
+        else:
+            reasons.append(
+                f"Recurring {category} notice from '{vendor}'; confirm auto-renewal terms and rate."
+            )
+
     if "DUPLICATE_INVOICE" in anomalies:
         recommended_action = "draft_duplicate_dispute"
         urgency = "high"
@@ -58,9 +86,9 @@ def analyze_bill(bill: dict, db_path: Path = DB_PATH) -> dict:
     elif "INVALID_AMOUNT" in anomalies or "MISSING_DUE_DATE" in anomalies:
         recommended_action = "draft_clarification_request"
         urgency = "medium"
-    elif category in {"subscription", "renewal", "contract"}:
+    elif category in RENEWAL_CATEGORIES:
         recommended_action = "review_renewal_terms"
-        urgency = "medium"
+        urgency = "high" if (days_left is not None and days_left <= 14) else "medium"
     else:
         recommended_action = "prepare_payment_summary"
         urgency = "normal"
