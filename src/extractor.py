@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import urllib.error
 import urllib.request
 
 from src.safety import sanitize_untrusted_text
@@ -59,7 +58,7 @@ def _gemini_extract(clean_text: str, api_key: str) -> dict:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urllib.request.urlopen(req, timeout=45) as resp:
         body = json.loads(resp.read().decode("utf-8"))
 
     raw_reply = body["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -84,7 +83,7 @@ def extract_document(raw_text: str, filename: str, live: bool = False) -> dict:
         try:
             bill = _gemini_extract(clean_text, api_key)
             mode_used = f"live:{DEFAULT_GEMINI_MODEL}"
-        except (urllib.error.URLError, KeyError, ValueError, json.JSONDecodeError):
+        except (OSError, KeyError, ValueError, json.JSONDecodeError):
             bill = _regex_extract(clean_text, filename)
             mode_used = "mock_fallback"
     else:
