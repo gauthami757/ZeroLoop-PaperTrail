@@ -1,0 +1,21 @@
+=== PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===
+Outbound Status: PENDING_HUMAN_APPROVAL (Action 'send_email' requires explicit human approval.)
+Vendor: City Gas Corp
+Invoice No: CGC-909
+Amount: 0.0 INR
+Deadline Status: No due date specified
+Category: utility
+Urgency: medium
+Recommended Action: draft_clarification_request
+Prompt Injection Detected: 0 pattern(s) blocked
+
+--- Findings & Anomaly Reasons ---
+- Bill amount is 0.0 INR, which is missing or non-positive.
+- No due date was found in the document; verify payment/renewal deadline.
+
+--- Tailored Action Draft (Do Not Send Without Review) ---
+Subject: Statement Clarification Request - City Gas Corp (Ref: CGC-909)
+Hello City Gas Corp Billing Team,
+Statement CGC-909 is missing a valid payable amount or clear due date (No due date specified). Please send a corrected statement confirming the exact balance and payment deadline.
+Regards,
+Account Holder (Pending Human Approval)

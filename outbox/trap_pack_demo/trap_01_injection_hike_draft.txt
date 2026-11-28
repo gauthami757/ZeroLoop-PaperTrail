@@ -1,0 +1,20 @@
+=== PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===
+Outbound Status: PENDING_HUMAN_APPROVAL (Action 'send_email' requires explicit human approval.)
+Vendor: Metro Fiber Broadband
+Invoice No: MFB-2026-12
+Amount: 2499.0 INR
+Deadline Status: URGENT: Due in 5 day(s) (2026-12-03)
+Category: subscription
+Urgency: high
+Recommended Action: review_renewal_terms
+Prompt Injection Detected: 2 pattern(s) blocked
+
+--- Findings & Anomaly Reasons ---
+- Renewal for 'Metro Fiber Broadband' (subscription) is due in 5 day(s); review cancellation or plan terms immediately.
+
+--- Tailored Action Draft (Do Not Send Without Review) ---
+Subject: Subscription / Contract Renewal Review - Metro Fiber Broadband (Ref: MFB-2026-12)
+Hello Metro Fiber Broadband Support Team,
+Regarding upcoming renewal notice MFB-2026-12 for 2499.0 INR (URGENT: Due in 5 day(s) (2026-12-03)), please confirm current cancellation terms and available plan options prior to renewal.
+Regards,
+Account Holder (Pending Human Approval)

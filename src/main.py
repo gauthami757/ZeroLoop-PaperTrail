@@ -1,5 +1,6 @@
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 from src.agent import run_agent
@@ -13,6 +14,11 @@ def main() -> int:
         "--live",
         action="store_true",
         help="Use Gemini API for extraction when GEMINI_API_KEY is set (defaults to offline mock mode).",
+    )
+    parser.add_argument(
+        "--trap-pack",
+        action="store_true",
+        help="Run an isolated adversarial demo against trap_pack_samples/ using a fresh temp database.",
     )
     parser.add_argument(
         "--inbox",
@@ -36,15 +42,29 @@ def main() -> int:
 
     print("[PAPERTRAIL MONITOR] Starting autonomous run...")
     print(f"[PAPERTRAIL MONITOR] Mode: {'LIVE (Gemini)' if args.live else 'MOCK (Offline)'}")
-    print(f"[PAPERTRAIL MONITOR] Watching inbox: {args.inbox}")
 
     try:
-        summary = run_agent(
-            live=args.live,
-            inbox_dir=args.inbox,
-            outbox_dir=args.outbox,
-            traces_dir=args.traces,
-        )
+        if args.trap_pack:
+            trap_inbox = Path("trap_pack_samples")
+            trap_outbox = args.outbox / "trap_pack_demo"
+            print(f"[PAPERTRAIL MONITOR] Trap Pack demo watching: {trap_inbox}")
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                temp_db = Path(tmp_dir) / "trap_demo.db"
+                summary = run_agent(
+                    live=args.live,
+                    inbox_dir=trap_inbox,
+                    outbox_dir=trap_outbox,
+                    traces_dir=args.traces,
+                    db_path=temp_db,
+                )
+        else:
+            print(f"[PAPERTRAIL MONITOR] Watching inbox: {args.inbox}")
+            summary = run_agent(
+                live=args.live,
+                inbox_dir=args.inbox,
+                outbox_dir=args.outbox,
+                traces_dir=args.traces,
+            )
     except Exception as exc:
         print(f"[PAPERTRAIL MONITOR] Run stopped: {exc}")
         return 1

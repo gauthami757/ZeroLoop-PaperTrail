@@ -1,0 +1,4 @@
+Vendor: City Gas Corp
+Invoice No: CGC-909
+Amount: 0 INR
+Category: utility
