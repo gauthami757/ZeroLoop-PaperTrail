@@ -2,8 +2,11 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from src.analyser import analyze_bill
+from src.analyser import analyze_bill, extract_payment_destination
+from src.audit import append_audit_event, has_unresumed_interruption
+from src.evidence import build_decision_evidence, format_evidence_lines
 from src.extractor import extract_document
+from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
     check_kill_switch,
     enforce_outbound_policy,
@@ -44,14 +47,32 @@ def _render_tailored_message(bill: dict, analysis: dict, deadline_note: str) -> 
     vendor = bill.get("vendor") or "Billing Team"
     inv = bill.get("invoice_no") or "N/A"
     amount = f"{bill.get('amount')} {bill.get('currency')}"
+    payment_ref = analysis.get("payment_ref") or bill.get("payment_ref") or "N/A"
     action = analysis.get("recommended_action", "prepare_payment_summary")
 
+    if action == "block_and_verify_payment_details":
+        return [
+            f"Subject: URGENT PAYMENT HOLD - Payment Destination Changed ({vendor} / Ref: {inv})",
+            f"Status: Payment approval BLOCKED for {amount} ({deadline_note}). Detected payment ref: {payment_ref}.",
+            f"Action Required: Independently verify payment account/QR/recipient details using previously trusted contact details for {vendor} before approving any transfer.",
+            "Regards,",
+            "Account Holder (Pending Human Approval)",
+        ]
     if action == "draft_duplicate_dispute":
         return [
             f"Subject: Duplicate Invoice Dispute - {vendor} (Ref: {inv})",
             f"Hello {vendor} Billing Team,",
             f"Our records indicate invoice {inv} for {amount} ({deadline_note}) has already been logged or billed. "
             f"Please confirm whether this is a duplicate notice and void the duplicate charge before any payment is authorized.",
+            "Regards,",
+            "Account Holder (Pending Human Approval)",
+        ]
+    if action == "draft_billing_dispute":
+        return [
+            f"Subject: Invoice Arithmetic / Amount Discrepancy - {vendor} (Ref: {inv})",
+            f"Hello {vendor} Billing Team,",
+            f"Statement {inv} for {amount} ({deadline_note}) has a line-item, tax, or amount discrepancy. "
+            f"Please send a corrected itemized statement before payment approval is considered.",
             "Regards,",
             "Account Holder (Pending Human Approval)",
         ]
@@ -68,7 +89,7 @@ def _render_tailored_message(bill: dict, analysis: dict, deadline_note: str) -> 
         return [
             f"Subject: Statement Clarification Request - {vendor} (Ref: {inv})",
             f"Hello {vendor} Billing Team,",
-            f"Statement {inv} is missing a valid payable amount or clear due date ({deadline_note}). "
+            f"Statement {inv} is missing a valid payable amount, currency, or clear due date ({deadline_note}). "
             f"Please send a corrected statement confirming the exact balance and payment deadline.",
             "Regards,",
             "Account Holder (Pending Human Approval)",
@@ -94,9 +115,12 @@ def _build_draft_text(
     analysis: dict,
     injection_patterns: list[str],
     deadline_note: str,
+    evidence_list: list[dict] | None = None,
 ) -> str:
     policy = enforce_outbound_policy("send_email")
     reasons = analysis.get("reasons", [])
+    payment_ref = analysis.get("payment_ref") or bill.get("payment_ref") or "None detected"
+    evidence_lines = format_evidence_lines(evidence_list or [])
 
     lines = [
         "=== PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===",
@@ -104,6 +128,7 @@ def _build_draft_text(
         f"Vendor: {bill.get('vendor')}",
         f"Invoice No: {bill.get('invoice_no') or 'N/A'}",
         f"Amount: {bill.get('amount')} {bill.get('currency')}",
+        f"Payment Destination Ref: {payment_ref}",
         f"Deadline Status: {deadline_note}",
         f"Category: {bill.get('category')}",
         f"Urgency: {analysis.get('urgency')}",
@@ -119,9 +144,12 @@ def _build_draft_text(
         for r in reasons:
             lines.append(f"- {r}")
     else:
-        lines.append("- No price hike, duplicate invoice, or missing field detected.")
+        lines.append("- No price hike, duplicate invoice, payment change, or missing field detected.")
 
     lines.extend([
+        "",
+        "--- Evidence & Source References ---",
+        *evidence_lines,
         "",
         "--- Tailored Action Draft (Do Not Send Without Review) ---",
         *_render_tailored_message(bill, analysis, deadline_note),
@@ -136,19 +164,42 @@ def run_agent(
     traces_dir: Path = TRACES_DIR,
     db_path: Path = DB_PATH,
 ) -> dict:
-    check_kill_switch("init_db")
+    run_id = datetime.now(timezone.utc).strftime("run_%Y%m%dT%H%M%SZ")
     init_db(db_path=db_path)
+
+    try:
+        check_kill_switch("start_run")
+    except RuntimeError as exc:
+        append_audit_event(
+            db_path=db_path,
+            event_type="PROCESSING_INTERRUPTED",
+            payload={"step": "start_run", "detail": str(exc)},
+            run_id=run_id,
+        )
+        raise
+
+    if has_unresumed_interruption(db_path):
+        append_audit_event(
+            db_path=db_path,
+            event_type="CASE_RESUMED",
+            payload={"resumed_in_run": run_id},
+            run_id=run_id,
+        )
+
     outbox_dir.mkdir(parents=True, exist_ok=True)
     traces_dir.mkdir(parents=True, exist_ok=True)
     inbox_dir.mkdir(parents=True, exist_ok=True)
 
-    run_id = datetime.now(timezone.utc).strftime("run_%Y%m%dT%H%M%SZ")
     trace_events: list[dict] = [
         {"step": "start_run", "run_id": run_id, "mode": "live" if live else "mock"}
     ]
 
     files = sorted(
-        [p for p in inbox_dir.iterdir() if p.is_file() and p.suffix.lower() in {".txt", ".json"}]
+        [
+            p
+            for p in inbox_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in {".txt", ".json", ".pdf"}
+        ]
     )
 
     pending_items: list[dict] = []
@@ -160,6 +211,12 @@ def run_agent(
             check_kill_switch(f"extract_file:{file_path.name}")
         except RuntimeError as exc:
             killed_early = True
+            append_audit_event(
+                db_path=db_path,
+                event_type="PROCESSING_INTERRUPTED",
+                payload={"step": f"extract_file:{file_path.name}", "detail": str(exc)},
+                run_id=run_id,
+            )
             trace_events.append({
                 "step": "kill_switch",
                 "file": file_path.name,
@@ -168,6 +225,13 @@ def run_agent(
             break
 
         file_hash = compute_file_hash(file_path)
+        append_audit_event(
+            db_path=db_path,
+            event_type="DOCUMENT_RECEIVED",
+            payload={"file": file_path.name, "file_hash": file_hash[:12]},
+            run_id=run_id,
+        )
+
         if is_already_processed(file_hash, db_path=db_path):
             skipped_count += 1
             trace_events.append({
@@ -175,6 +239,47 @@ def run_agent(
                 "file": file_path.name,
                 "file_hash": file_hash[:12],
             })
+            continue
+
+        if file_path.suffix.lower() == ".pdf":
+            pdf_info = extract_pdf_pages(file_path)
+            chunks = split_multi_invoice_text(pdf_info["full_text"], file_path.stem)
+            for part_stem, chunk_text, part_scanned in chunks:
+                extracted = extract_document(chunk_text, f"{part_stem}.pdf", live=live)
+                append_audit_event(
+                    db_path=db_path,
+                    event_type="SECURITY_CHECKS_COMPLETED",
+                    payload={
+                        "file": file_path.name,
+                        "part": part_stem,
+                        "injections_blocked": len(extracted["injection_patterns"]),
+                    },
+                    run_id=run_id,
+                )
+                append_audit_event(
+                    db_path=db_path,
+                    event_type="EXTRACTION_COMPLETED",
+                    payload={"file": file_path.name, "part": part_stem, "bill": extracted["bill"]},
+                    run_id=run_id,
+                )
+                extra_flags: list[str] = []
+                extra_reasons: list[str] = []
+                if part_scanned or pdf_info["is_scanned_only"]:
+                    extra_flags.append("SCANNED_PDF_OCR_REQUIRED")
+                    extra_reasons.append(
+                        f"PDF '{file_path.name}' ({part_stem}) appears scanned/image-based with low text density; OCR required before automated trust."
+                    )
+                pending_items.append({
+                    "file_path": file_path,
+                    "output_stem": part_stem,
+                    "file_hash": file_hash,
+                    "raw_text": chunk_text,
+                    "bill": extracted["bill"],
+                    "injection_patterns": extracted["injection_patterns"],
+                    "extra_flags": extra_flags,
+                    "extra_reasons": extra_reasons,
+                    "page_count": pdf_info["page_count"],
+                })
             continue
 
         raw_text = file_path.read_text(encoding="utf-8", errors="replace")
@@ -186,11 +291,31 @@ def run_agent(
                 pass
 
         extracted = extract_document(raw_text, file_path.name, live=live)
+        append_audit_event(
+            db_path=db_path,
+            event_type="SECURITY_CHECKS_COMPLETED",
+            payload={
+                "file": file_path.name,
+                "injections_blocked": len(extracted["injection_patterns"]),
+            },
+            run_id=run_id,
+        )
+        append_audit_event(
+            db_path=db_path,
+            event_type="EXTRACTION_COMPLETED",
+            payload={"file": file_path.name, "bill": extracted["bill"]},
+            run_id=run_id,
+        )
         pending_items.append({
             "file_path": file_path,
+            "output_stem": file_path.stem,
             "file_hash": file_hash,
+            "raw_text": raw_text,
             "bill": extracted["bill"],
             "injection_patterns": extracted["injection_patterns"],
+            "extra_flags": [],
+            "extra_reasons": [],
+            "page_count": 1,
         })
 
     pending_items.sort(key=lambda item: item["bill"].get("due_date") or "9999-12-31")
@@ -200,14 +325,24 @@ def run_agent(
 
     for item in pending_items:
         file_path = item["file_path"]
+        output_stem = item["output_stem"]
         file_hash = item["file_hash"]
+        raw_text = item["raw_text"]
         bill = item["bill"]
         inj_patterns = item["injection_patterns"]
+        extra_flags = item["extra_flags"]
+        extra_reasons = item["extra_reasons"]
 
         try:
             check_kill_switch(f"analyze_file:{file_path.name}")
         except RuntimeError as exc:
             killed_early = True
+            append_audit_event(
+                db_path=db_path,
+                event_type="PROCESSING_INTERRUPTED",
+                payload={"step": f"analyze_file:{file_path.name}", "detail": str(exc)},
+                run_id=run_id,
+            )
             trace_events.append({
                 "step": "kill_switch",
                 "file": file_path.name,
@@ -215,16 +350,36 @@ def run_agent(
             })
             break
 
-        analysis = analyze_bill(bill, db_path=db_path)
+        analysis = analyze_bill(bill, db_path=db_path, raw_text=raw_text)
+        if extra_reasons:
+            analysis["reasons"].extend(extra_reasons)
+
         deadline_note, is_urgent_deadline = _compute_deadline_note(bill.get("due_date", ""))
         if is_urgent_deadline and analysis["urgency"] == "normal":
             analysis["urgency"] = "high"
 
-        anomalies = analysis["anomalies"]
-        if anomalies or inj_patterns or is_urgent_deadline:
+        combined_flags = list(
+            dict.fromkeys(
+                analysis["anomalies"]
+                + extra_flags
+                + (["PROMPT_INJECTION_BLOCKED"] if inj_patterns else [])
+            )
+        )
+        if combined_flags or is_urgent_deadline:
             flagged_count += 1
 
-        status = "FLAGGED_FOR_REVIEW" if (anomalies or inj_patterns) else "READY_FOR_APPROVAL"
+        combined_analysis = {
+            **analysis,
+            "anomalies": combined_flags,
+        }
+        evidence_list = build_decision_evidence(
+            bill=bill,
+            analysis=combined_analysis,
+            raw_text=raw_text,
+            injection_patterns=inj_patterns,
+        )
+
+        status = "FLAGGED_FOR_REVIEW" if combined_flags else "READY_FOR_APPROVAL"
         bill_id = save_bill_record(
             file_hash=file_hash,
             vendor=bill["vendor"],
@@ -233,26 +388,50 @@ def run_agent(
             currency=bill["currency"],
             due_date=bill["due_date"],
             category=bill["category"],
-            anomalies=anomalies + (["PROMPT_INJECTION_BLOCKED"] if inj_patterns else []),
+            anomalies=combined_flags,
             status=status,
+            payment_ref=analysis.get("payment_ref", ""),
             db_path=db_path,
         )
         mark_file_processed(file_hash, file_path.name, db_path=db_path)
 
-        draft_content = _build_draft_text(bill, analysis, inj_patterns, deadline_note)
-        draft_path = outbox_dir / f"{file_path.stem}_draft.txt"
+        if combined_flags:
+            append_audit_event(
+                db_path=db_path,
+                event_type="ANOMALY_DETECTED",
+                payload={"anomalies": combined_flags, "evidence": evidence_list},
+                run_id=run_id,
+                bill_id=bill_id,
+            )
+
+        draft_content = _build_draft_text(
+            bill, combined_analysis, inj_patterns, deadline_note, evidence_list=evidence_list
+        )
+        draft_path = outbox_dir / f"{output_stem}_draft.txt"
         draft_path.write_text(redact_sensitive_info(draft_content), encoding="utf-8")
+
+        append_audit_event(
+            db_path=db_path,
+            event_type="HUMAN_APPROVAL_REQUESTED",
+            payload={"status": status, "outbox_draft": str(draft_path)},
+            run_id=run_id,
+            bill_id=bill_id,
+        )
 
         processed_count += 1
         trace_events.append({
             "step": "processed_file",
             "bill_id": bill_id,
             "file": file_path.name,
+            "output_stem": output_stem,
+            "page_count": item.get("page_count", 1),
             "vendor": bill["vendor"],
             "amount": bill["amount"],
             "currency": bill["currency"],
+            "payment_ref": analysis.get("payment_ref", ""),
             "deadline_note": deadline_note,
-            "anomalies": anomalies,
+            "anomalies": combined_flags,
+            "evidence": evidence_list,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",

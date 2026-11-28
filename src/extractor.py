@@ -12,7 +12,7 @@ def _regex_extract(clean_text: str, filename: str) -> dict:
     vendor_match = re.search(r"(?im)^(?:vendor|biller|from)\s*:\s*(.+)$", clean_text)
     inv_match = re.search(r"(?im)^(?:invoice(?:\s*no|\s*#)?|ref(?:erence)?)\s*:\s*(.+)$", clean_text)
     amt_match = re.search(
-        r"(?im)^(?:amount(?:\s*due)?|total)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]{3})?",
+        r"(?im)^(?:amount(?:\s*due)?|total)\s*:\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*([A-Za-z0-9]+)?",
         clean_text,
     )
     due_match = re.search(r"(?im)^(?:due\s*date|deadline|renewal\s*date)\s*:\s*(\d{4}-\d{2}-\d{2})", clean_text)

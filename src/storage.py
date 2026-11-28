@@ -4,6 +4,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from src.audit import append_audit_event, init_audit_table
+
 DB_PATH = Path("data_papertrail.db")
 
 
@@ -11,6 +13,12 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _ensure_bills_columns(conn: sqlite3.Connection) -> None:
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(bills)").fetchall()}
+    if "payment_ref" not in cols:
+        conn.execute("ALTER TABLE bills ADD COLUMN payment_ref TEXT DEFAULT ''")
 
 
 def init_db(db_path: Path = DB_PATH) -> None:
@@ -35,13 +43,16 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 currency TEXT NOT NULL,
                 due_date TEXT,
                 category TEXT,
+                payment_ref TEXT DEFAULT '',
                 anomalies_json TEXT,
                 status TEXT NOT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
+        _ensure_bills_columns(conn)
         conn.commit()
+    init_audit_table(db_path)
 
 
 def compute_file_hash(file_path: Path) -> str:
@@ -68,6 +79,7 @@ def mark_file_processed(file_hash: str, filename: str, db_path: Path = DB_PATH) 
 
 def get_vendor_history(vendor: str, db_path: Path = DB_PATH) -> list[dict]:
     with closing(get_connection(db_path)) as conn:
+        _ensure_bills_columns(conn)
         rows = conn.execute(
             "SELECT * FROM bills WHERE LOWER(vendor) = LOWER(?) ORDER BY id ASC",
             (vendor,),
@@ -96,15 +108,17 @@ def save_bill_record(
     category: str,
     anomalies: list[str],
     status: str,
+    payment_ref: str = "",
     db_path: Path = DB_PATH,
 ) -> int:
     with closing(get_connection(db_path)) as conn:
+        _ensure_bills_columns(conn)
         cur = conn.execute(
             """
             INSERT INTO bills (
                 file_hash, vendor, invoice_no, amount, currency,
-                due_date, category, anomalies_json, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                due_date, category, payment_ref, anomalies_json, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 file_hash,
@@ -114,6 +128,7 @@ def save_bill_record(
                 currency,
                 due_date,
                 category,
+                payment_ref,
                 json.dumps(anomalies),
                 status,
             ),
@@ -124,6 +139,7 @@ def save_bill_record(
 
 def get_pending_reviews(db_path: Path = DB_PATH) -> list[dict]:
     with closing(get_connection(db_path)) as conn:
+        _ensure_bills_columns(conn)
         rows = conn.execute(
             """
             SELECT * FROM bills
@@ -144,4 +160,12 @@ def update_bill_decision(bill_id: int, decision: str, db_path: Path = DB_PATH) -
             (normalized, bill_id),
         )
         conn.commit()
-        return cur.rowcount > 0
+        updated = cur.rowcount > 0
+    if updated:
+        append_audit_event(
+            db_path=db_path,
+            event_type="HUMAN_DECISION_RECORDED",
+            payload={"decision": normalized, "note": "Action package decision only; outbound actions remain gated."},
+            bill_id=bill_id,
+        )
+    return updated
