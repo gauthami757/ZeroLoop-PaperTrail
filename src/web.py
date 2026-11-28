@@ -14,6 +14,7 @@ from src.storage import DB_PATH, init_db, update_bill_decision
 
 HOST = "127.0.0.1"
 PORT = 8000
+PENDING_STATUSES = {"PENDING_HUMAN_APPROVAL", "FLAGGED_FOR_REVIEW", "READY_FOR_APPROVAL"}
 
 
 def _list_all_bills(db_path: Path = DB_PATH) -> list[dict]:
@@ -41,14 +42,26 @@ def _render_page(banner: str = "") -> str:
     recent_audit = list(reversed(get_audit_events(DB_PATH)[-12:]))
 
     total_bills = len(bills)
-    flagged_count = sum(1 for b in bills if "FLAGGED" in (b.get("status") or ""))
-    pending_count = sum(
-        1 for b in bills if (b.get("status") or "") in {"FLAGGED_FOR_REVIEW", "READY_FOR_APPROVAL"}
+    flagged_count = sum(
+        1 for b in bills if len(json.loads(b.get("anomalies_json") or "[]")) > 0
+    )
+    awaiting_count = sum(
+        1 for b in bills if (b.get("status") or "") in PENDING_STATUSES
+    )
+    approved_count = sum(
+        1 for b in bills if (b.get("status") or "") == "APPROVED"
+    )
+    rejected_count = sum(
+        1 for b in bills if (b.get("status") or "") == "REJECTED"
     )
 
     banner_html = ""
     if banner:
-        alert_cls = "banner-warn" if ("KILL SWITCH" in banner.upper() or "STOPPED" in banner.upper() or "ALERT" in banner.upper()) else "banner-ok"
+        alert_cls = (
+            "banner-warn"
+            if ("KILL SWITCH" in banner.upper() or "STOPPED" in banner.upper() or "ALERT" in banner.upper())
+            else "banner-ok"
+        )
         banner_html = f'<div class="banner {alert_cls}"><span>{html.escape(banner)}</span></div>'
 
     rows_html = []
@@ -69,12 +82,12 @@ def _render_page(banner: str = "") -> str:
             badge_html = '<span class="status-pill pill-approved">Approved</span>'
         elif status == "REJECTED":
             badge_html = '<span class="status-pill pill-rejected">Rejected</span>'
-        elif "FLAGGED" in status:
+        elif status in PENDING_STATUSES and raw_flags:
             badge_html = '<span class="status-pill pill-flagged">Needs Review</span>'
         else:
-            badge_html = '<span class="status-pill pill-ready">Ready</span>'
+            badge_html = '<span class="status-pill pill-ready">Awaiting Decision</span>'
 
-        if status in {"FLAGGED_FOR_REVIEW", "READY_FOR_APPROVAL"}:
+        if status in PENDING_STATUSES:
             actions_html = f"""
             <form method="post" action="/decision" class="inline-form">
               <input type="hidden" name="bill_id" value="{b['id']}">
@@ -196,11 +209,10 @@ def _render_page(banner: str = "") -> str:
     }}
 
     .shell {{
-      max-width: 1140px;
+      max-width: 1160px;
       margin: 0 auto;
     }}
 
-    /* Top Hero */
     .hero {{
       background: var(--surface);
       border: 1px solid var(--border);
@@ -244,10 +256,9 @@ def _render_page(banner: str = "") -> str:
       margin: 6px 0 0;
       color: var(--muted);
       font-size: 0.98rem;
-      max-width: 680px;
+      max-width: 720px;
     }}
 
-    /* 3-Step Explainer Strip */
     .steps-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -284,11 +295,10 @@ def _render_page(banner: str = "") -> str:
       margin: 0;
     }}
 
-    /* KPI Strip */
     .kpi-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
       margin-bottom: 20px;
     }}
 
@@ -296,26 +306,25 @@ def _render_page(banner: str = "") -> str:
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px 18px;
+      padding: 15px 16px;
       box-shadow: var(--shadow);
     }}
 
     .kpi-label {{
-      font-size: 0.78rem;
-      font-weight: 600;
+      font-size: 0.74rem;
+      font-weight: 700;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }}
 
     .kpi-val {{
-      font-size: 1.65rem;
+      font-size: 1.55rem;
       font-weight: 800;
       margin-top: 4px;
       letter-spacing: -0.02em;
     }}
 
-    /* Action Bar */
     .toolbar {{
       background: var(--surface);
       border: 1px solid var(--border);
@@ -359,7 +368,6 @@ def _render_page(banner: str = "") -> str:
     .btn-approve {{ background: var(--green); color: #fff; }}
     .btn-reject {{ background: var(--red-bg); color: var(--red); border: 1px solid #fecaca; }}
 
-    /* Banner */
     .banner {{
       border-radius: 12px;
       padding: 13px 18px;
@@ -372,7 +380,6 @@ def _render_page(banner: str = "") -> str:
     .banner-ok {{ background: var(--blue-bg); color: #1e40af; border-color: #bfdbfe; }}
     .banner-warn {{ background: var(--red-bg); color: #991b1b; border-color: #fecaca; }}
 
-    /* Cards & Tables */
     .card {{
       background: var(--surface);
       border: 1px solid var(--border);
@@ -494,7 +501,6 @@ def _render_page(banner: str = "") -> str:
       font-size: 0.8rem;
     }}
 
-    /* Form */
     .form-grid {{
       display: grid;
       grid-template-columns: 1fr;
@@ -527,7 +533,6 @@ def _render_page(banner: str = "") -> str:
       box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }}
 
-    /* Drafts */
     .draft-card {{
       background: var(--surface-subtle);
       border: 1px solid var(--border);
@@ -585,7 +590,7 @@ def _render_page(banner: str = "") -> str:
           <div class="brand-kicker">ZeroLoop &bull; PaperTrail Governance</div>
           <h1>Bill, Renewal &amp; Contract Guard</h1>
           <p class="hero-sub">
-            Catches suspicious payment account switches, sneaky price hikes, duplicate bills, and prompt injections before a single rupee or dollar moves.
+            Document &rarr; Security &rarr; Analysis &rarr; Evidence &rarr; Action Draft &rarr; Human Approval &rarr; Audit. Catches payment switches, price hikes, duplicates, and prompt injections before funds move.
           </p>
         </div>
         <div>{kill_status_pill}</div>
@@ -623,11 +628,19 @@ def _render_page(banner: str = "") -> str:
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Awaiting Decision</div>
-        <div class="kpi-val" style="color: var(--primary);">{pending_count}</div>
+        <div class="kpi-val" style="color: var(--primary);">{awaiting_count}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Audit Log Status</div>
-        <div class="kpi-val" style="font-size: 1rem; margin-top: 9px;">{chain_pill}</div>
+        <div class="kpi-label">Approved</div>
+        <div class="kpi-val" style="color: var(--green);">{approved_count}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Rejected</div>
+        <div class="kpi-val" style="color: var(--red);">{rejected_count}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Audit Chain</div>
+        <div class="kpi-val" style="font-size: 0.95rem; margin-top: 9px;">{chain_pill}</div>
       </div>
     </section>
 
