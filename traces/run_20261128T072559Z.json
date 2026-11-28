@@ -1,0 +1,25 @@
+{
+  "run_id": "run_20261128T072559Z",
+  "files_seen": 2,
+  "processed": 0,
+  "skipped_already_processed": 2,
+  "flagged": 0,
+  "killed_early": false,
+  "events": [
+    {
+      "step": "start_run",
+      "run_id": "run_20261128T072559Z",
+      "mode": "live"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "bill_nov.txt",
+      "file_hash": "207003f0f0e3"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "bill_oct.txt",
+      "file_hash": "f4f53633004c"
+    }
+  ]
+}

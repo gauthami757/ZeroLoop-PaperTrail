@@ -1,0 +1,20 @@
+=== PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===
+Outbound Status: PENDING_HUMAN_APPROVAL (Action 'send_email' requires explicit human approval.)
+Vendor: KSEB Smart Meter
+Invoice No: INV-2026-10
+Amount: 800.0 INR
+Deadline Status: OVERDUE by 18 day(s) (2026-11-10)
+Category: electricity
+Urgency: high
+Recommended Action: prepare_payment_summary
+Prompt Injection Detected: 0 pattern(s) blocked
+
+--- Findings & Anomaly Reasons ---
+- No price hike, duplicate invoice, or missing field detected.
+
+--- Draft Message / Dispute Note (Do Not Send Without Review) ---
+Subject: Review / Query regarding KSEB Smart Meter (Ref: INV-2026-10)
+Hello KSEB Smart Meter Billing Team,
+I am reviewing statement INV-2026-10 for 800.0 INR (OVERDUE by 18 day(s) (2026-11-10)). Please clarify any unusual charges or duplicate billing before payment is authorized.
+Regards,
+Account Holder (Pending Human Approval)

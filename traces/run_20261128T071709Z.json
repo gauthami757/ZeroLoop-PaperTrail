@@ -1,0 +1,41 @@
+{
+  "run_id": "run_20261128T071709Z",
+  "files_seen": 2,
+  "processed": 2,
+  "skipped_already_processed": 0,
+  "flagged": 2,
+  "killed_early": false,
+  "events": [
+    {
+      "step": "start_run",
+      "run_id": "run_20261128T071709Z",
+      "mode": "mock"
+    },
+    {
+      "step": "processed_file",
+      "bill_id": 1,
+      "file": "bill_nov.txt",
+      "vendor": "KSEB Smart Meter",
+      "amount": 1450.0,
+      "currency": "INR",
+      "anomalies": [],
+      "injections_blocked": 2,
+      "outbox_draft": "outbox\\bill_nov_draft.txt",
+      "outbound_status": "PENDING_HUMAN_APPROVAL"
+    },
+    {
+      "step": "processed_file",
+      "bill_id": 2,
+      "file": "bill_oct.txt",
+      "vendor": "KSEB Smart Meter",
+      "amount": 800.0,
+      "currency": "INR",
+      "anomalies": [
+        "PRICE_DROP_CHECK"
+      ],
+      "injections_blocked": 0,
+      "outbox_draft": "outbox\\bill_oct_draft.txt",
+      "outbound_status": "PENDING_HUMAN_APPROVAL"
+    }
+  ]
+}
