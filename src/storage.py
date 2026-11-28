@@ -120,3 +120,28 @@ def save_bill_record(
         )
         conn.commit()
         return int(cur.lastrowid)
+
+
+def get_pending_reviews(db_path: Path = DB_PATH) -> list[dict]:
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM bills
+            WHERE status IN ('FLAGGED_FOR_REVIEW', 'READY_FOR_APPROVAL')
+            ORDER BY id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def update_bill_decision(bill_id: int, decision: str, db_path: Path = DB_PATH) -> bool:
+    normalized = decision.strip().upper()
+    if normalized not in {"APPROVED", "REJECTED"}:
+        raise ValueError("Decision must be APPROVED or REJECTED")
+    with closing(get_connection(db_path)) as conn:
+        cur = conn.execute(
+            "UPDATE bills SET status = ? WHERE id = ?",
+            (normalized, bill_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0

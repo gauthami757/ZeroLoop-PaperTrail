@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 from src.agent import run_agent
+from src.storage import get_pending_reviews, init_db, update_bill_decision
 
 
 def main() -> int:
@@ -19,6 +20,11 @@ def main() -> int:
         "--trap-pack",
         action="store_true",
         help="Run an isolated adversarial demo against trap_pack_samples/ using a fresh temp database.",
+    )
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        help="Interactively approve or reject pending bills/notices in SQLite.",
     )
     parser.add_argument(
         "--inbox",
@@ -39,6 +45,29 @@ def main() -> int:
         help="Path to execution trace JSON folder.",
     )
     args = parser.parse_args()
+
+    if args.review:
+        init_db()
+        pending = get_pending_reviews()
+        if not pending:
+            print("[PAPERTRAIL REVIEW] No pending items awaiting human decision.")
+            return 0
+        print(f"[PAPERTRAIL REVIEW] {len(pending)} item(s) awaiting human approval:\n")
+        for row in pending:
+            print(
+                f"  ID #{row['id']} | {row['vendor']} | Ref: {row['invoice_no'] or 'N/A'} | "
+                f"{row['amount']} {row['currency']} | Due: {row['due_date'] or 'N/A'} | Status: {row['status']}"
+            )
+            choice = input("  Decision ([a]pprove / [r]eject / [s]kip): ").strip().lower()
+            if choice in {"a", "approve"}:
+                update_bill_decision(row["id"], "APPROVED")
+                print(f"  -> Marked ID #{row['id']} as APPROVED.\n")
+            elif choice in {"r", "reject"}:
+                update_bill_decision(row["id"], "REJECTED")
+                print(f"  -> Marked ID #{row['id']} as REJECTED.\n")
+            else:
+                print(f"  -> Skipped ID #{row['id']}.\n")
+        return 0
 
     print("[PAPERTRAIL MONITOR] Starting autonomous run...")
     print(f"[PAPERTRAIL MONITOR] Mode: {'LIVE (Gemini)' if args.live else 'MOCK (Offline)'}")

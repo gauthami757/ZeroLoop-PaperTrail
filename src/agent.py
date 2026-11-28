@@ -110,6 +110,9 @@ def _build_draft_text(
         f"Recommended Action: {analysis.get('recommended_action')}",
         f"Prompt Injection Detected: {len(injection_patterns)} pattern(s) blocked",
         "",
+        "--- At-a-Glance Summary ---",
+        f"- {bill.get('plain_summary') or 'Review statement details below.'}",
+        "",
         "--- Findings & Anomaly Reasons ---",
     ]
     if reasons:
