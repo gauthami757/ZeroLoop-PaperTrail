@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from src.agent import run_agent
+from src.audit import get_audit_events, verify_audit_chain
 from src.safety import KILL_SWITCH_FILE
 from src.storage import DB_PATH, init_db, update_bill_decision
 
@@ -36,6 +37,8 @@ def _render_page(banner: str = "") -> str:
     kill_active = KILL_SWITCH_FILE.exists()
     bills = _list_all_bills()
     drafts = _list_drafts()
+    chain_valid, chain_count = verify_audit_chain(DB_PATH)
+    recent_audit = list(reversed(get_audit_events(DB_PATH)[-12:]))
 
     banner_html = (
         f'<div class="banner">{html.escape(banner)}</div>' if banner else ""
@@ -44,6 +47,8 @@ def _render_page(banner: str = "") -> str:
     rows_html = []
     for b in bills:
         anomalies = ", ".join(json.loads(b.get("anomalies_json") or "[]")) or "None"
+        pay_ref = (b.get("payment_ref") or "").strip()
+        pay_line = f"<br><small class=\"muted\">Pay Ref: {html.escape(pay_ref)}</small>" if pay_ref else ""
         status = b["status"]
         badge_cls = (
             "badge-flagged"
@@ -68,7 +73,7 @@ def _render_page(banner: str = "") -> str:
             f"""
             <tr>
               <td>#{b['id']}</td>
-              <td><strong>{html.escape(b['vendor'])}</strong><br><small>{html.escape(b.get('invoice_no') or 'N/A')}</small></td>
+              <td><strong>{html.escape(b['vendor'])}</strong><br><small>{html.escape(b.get('invoice_no') or 'N/A')}</small>{pay_line}</td>
               <td>{b['amount']:.2f} {html.escape(b['currency'])}</td>
               <td>{html.escape(b.get('due_date') or 'N/A')}</td>
               <td>{html.escape(anomalies)}</td>
@@ -94,6 +99,33 @@ def _render_page(banner: str = "") -> str:
             </details>
             """
         )
+
+    audit_rows = []
+    for ev in recent_audit:
+        bill_label = f"#{ev['bill_id']}" if ev.get("bill_id") is not None else "-"
+        audit_rows.append(
+            f"""
+            <tr>
+              <td>{ev['seq']}</td>
+              <td><strong>{html.escape(ev['event_type'])}</strong></td>
+              <td>{html.escape(bill_label)}</td>
+              <td><code>{html.escape((ev.get('entry_hash') or '')[:14])}...</code></td>
+              <td><small class="muted">{html.escape(ev.get('created_at') or '')}</small></td>
+            </tr>
+            """
+        )
+
+    audit_body = (
+        "\n".join(audit_rows)
+        if audit_rows
+        else '<tr><td colspan="5" class="muted">No audit events recorded yet.</td></tr>'
+    )
+
+    chain_badge = (
+        f'<span class="badge badge-approved">VERIFIED ({chain_count} events)</span>'
+        if chain_valid
+        else f'<span class="badge badge-flagged">CHAIN BROKEN ({chain_count} events)</span>'
+    )
 
     return f"""<!doctype html>
 <html lang="en">
@@ -188,6 +220,20 @@ Category: subscription</textarea>
     <div class="card">
       <h2 style="margin-top:0;">Generated Outbox Action Packages (<code>PENDING_HUMAN_APPROVAL</code>)</h2>
       {''.join(drafts_html) if drafts_html else '<p class="muted">No drafts generated yet.</p>'}
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Append-Only Audit Trail &nbsp; {chain_badge}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Event Type</th><th>Bill</th><th>Hash Chain</th><th>Timestamp</th>
+          </tr>
+        </thead>
+        <tbody>
+          {audit_body}
+        </tbody>
+      </table>
     </div>
   </div>
 </body>
