@@ -12,6 +12,7 @@ from src.resolution.case_manager import sync_case_for_item
 from src.resolution.case_manager import _default_cases_path, load_cases
 from src.resolution.disputes import build_dispute_package
 from src.resolution.reminders import build_reminders
+from src.services.document_registry import classify_document_type
 from src.services.language import build_multilingual_explanation
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
@@ -390,6 +391,7 @@ def run_agent(
             f"[{rel['relation_type']}] {rel['reason']}" for rel in item_rels
         ]
 
+        doc_profile = classify_document_type(bill, raw_text=raw_text, filename=file_path.name)
         contract_terms = analyze_contract_terms(raw_text, bill=bill)
         contract_reasons = [
             f"[CONTRACT:{flag}] {step}" for flag in contract_terms.get("flags", []) for step in contract_terms.get("recommended_steps", [])
@@ -506,6 +508,7 @@ def run_agent(
             "case": case_record,
             "dispute": dispute_pkg,
             "multilingual": multilingual,
+            "document_profile": doc_profile,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",
