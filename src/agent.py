@@ -12,6 +12,7 @@ from src.resolution.case_manager import sync_case_for_item
 from src.resolution.case_manager import _default_cases_path, load_cases
 from src.resolution.disputes import build_dispute_package
 from src.resolution.reminders import build_reminders
+from src.services.language import build_multilingual_explanation
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
@@ -474,6 +475,8 @@ def run_agent(
         )
         if dispute_pkg:
             analysis["reasons"].append(f"[DISPUTE_PACKAGE] {dispute_pkg['letter_draft_summary']}")
+        multilingual = build_multilingual_explanation(bill, combined_analysis, target_lang="ml")
+        analysis["reasons"].append(f"[ML_SUMMARY] {multilingual['explanation']}")
         case_record = sync_case_for_item(
             vendor=bill.get("vendor", ""),
             invoice_no=bill.get("invoice_no", ""),
@@ -502,6 +505,7 @@ def run_agent(
             "contract_terms": contract_terms,
             "case": case_record,
             "dispute": dispute_pkg,
+            "multilingual": multilingual,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",
