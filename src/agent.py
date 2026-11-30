@@ -7,6 +7,7 @@ from src.audit import append_audit_event, has_unresumed_interruption
 from src.evidence import build_decision_evidence, format_evidence_lines
 from src.extractor import extract_document
 from src.intelligence.contracts import analyze_contract_terms
+from src.intelligence.spending import analyze_spending_patterns
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
@@ -341,6 +342,9 @@ def run_agent(
     relationships = find_document_relationships(
         pending_items, historical_bills=historical_bills
     )
+    spending_report = analyze_spending_patterns(
+        pending_items, historical_bills=historical_bills
+    )
 
     processed_count = 0
     flagged_count = 0
@@ -486,6 +490,7 @@ def run_agent(
         "flagged": flagged_count,
         "killed_early": killed_early,
         "relationships": relationships,
+        "spending_report": spending_report,
         "events": trace_events,
     }
 
