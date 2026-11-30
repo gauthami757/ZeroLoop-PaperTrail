@@ -8,6 +8,7 @@ from src.evidence import build_decision_evidence, format_evidence_lines
 from src.extractor import extract_document
 from src.intelligence.contracts import analyze_contract_terms
 from src.intelligence.spending import analyze_spending_patterns
+from src.resolution.case_manager import sync_case_for_item
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
@@ -461,6 +462,16 @@ def run_agent(
             bill_id=bill_id,
         )
 
+        case_record = sync_case_for_item(
+            vendor=bill.get("vendor", ""),
+            invoice_no=bill.get("invoice_no", ""),
+            amount=float(bill.get("amount") or 0.0),
+            currency=bill.get("currency", ""),
+            anomalies=combined_flags,
+            recommended_action=analysis.get("recommended_action", "prepare_payment_summary"),
+            run_id=run_id,
+            db_path=db_path,
+        )
         processed_count += 1
         trace_events.append({
             "step": "processed_file",
@@ -477,6 +488,7 @@ def run_agent(
             "evidence": evidence_list,
             "relationships": item_rels,
             "contract_terms": contract_terms,
+            "case": case_record,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",
