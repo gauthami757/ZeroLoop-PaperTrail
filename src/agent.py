@@ -2,10 +2,11 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from src.analyser import analyze_bill, extract_payment_destination
+from src.analyser import analyze_bill
 from src.audit import append_audit_event, has_unresumed_interruption
 from src.evidence import build_decision_evidence, format_evidence_lines
 from src.extractor import extract_document
+from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
     check_kill_switch,
@@ -15,6 +16,7 @@ from src.safety import (
 from src.storage import (
     DB_PATH,
     compute_file_hash,
+    get_vendor_history,
     init_db,
     is_already_processed,
     mark_file_processed,
@@ -157,6 +159,18 @@ def _build_draft_text(
     return "\n".join(lines)
 
 
+def _collect_historical_bills(items: list[dict], db_path: Path) -> list[dict]:
+    seen_vendors: set[str] = set()
+    history: list[dict] = []
+    for item in items:
+        vendor = ((item.get("bill") or {}).get("vendor") or "").strip()
+        key = vendor.lower()
+        if vendor and key not in seen_vendors:
+            seen_vendors.add(key)
+            history.extend(get_vendor_history(vendor, db_path=db_path))
+    return history
+
+
 def run_agent(
     live: bool = False,
     inbox_dir: Path = INBOX_DIR,
@@ -270,6 +284,7 @@ def run_agent(
                         f"PDF '{file_path.name}' ({part_stem}) appears scanned/image-based with low text density; OCR required before automated trust."
                     )
                 pending_items.append({
+                    "file": file_path.name,
                     "file_path": file_path,
                     "output_stem": part_stem,
                     "file_hash": file_hash,
@@ -307,6 +322,7 @@ def run_agent(
             run_id=run_id,
         )
         pending_items.append({
+            "file": file_path.name,
             "file_path": file_path,
             "output_stem": file_path.stem,
             "file_hash": file_hash,
@@ -319,6 +335,11 @@ def run_agent(
         })
 
     pending_items.sort(key=lambda item: item["bill"].get("due_date") or "9999-12-31")
+
+    historical_bills = _collect_historical_bills(pending_items, db_path=db_path)
+    relationships = find_document_relationships(
+        pending_items, historical_bills=historical_bills
+    )
 
     processed_count = 0
     flagged_count = 0
@@ -350,9 +371,20 @@ def run_agent(
             })
             break
 
+        item_rels = [
+            rel
+            for rel in relationships
+            if rel.get("source_doc") == output_stem or rel.get("target_doc") == output_stem
+        ]
+        rel_reasons = [
+            f"[{rel['relation_type']}] {rel['reason']}" for rel in item_rels
+        ]
+
         analysis = analyze_bill(bill, db_path=db_path, raw_text=raw_text)
         if extra_reasons:
             analysis["reasons"].extend(extra_reasons)
+        if rel_reasons:
+            analysis["reasons"].extend(rel_reasons)
 
         deadline_note, is_urgent_deadline = _compute_deadline_note(bill.get("due_date", ""))
         if is_urgent_deadline and analysis["urgency"] == "normal":
@@ -432,6 +464,7 @@ def run_agent(
             "deadline_note": deadline_note,
             "anomalies": combined_flags,
             "evidence": evidence_list,
+            "relationships": item_rels,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",
@@ -444,6 +477,7 @@ def run_agent(
         "skipped_already_processed": skipped_count,
         "flagged": flagged_count,
         "killed_early": killed_early,
+        "relationships": relationships,
         "events": trace_events,
     }
 
