@@ -6,6 +6,7 @@ from src.analyser import analyze_bill
 from src.audit import append_audit_event, has_unresumed_interruption
 from src.evidence import build_decision_evidence, format_evidence_lines
 from src.extractor import extract_document
+from src.intelligence.contracts import analyze_contract_terms
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
@@ -380,11 +381,17 @@ def run_agent(
             f"[{rel['relation_type']}] {rel['reason']}" for rel in item_rels
         ]
 
+        contract_terms = analyze_contract_terms(raw_text, bill=bill)
+        contract_reasons = [
+            f"[CONTRACT:{flag}] {step}" for flag in contract_terms.get("flags", []) for step in contract_terms.get("recommended_steps", [])
+        ]
         analysis = analyze_bill(bill, db_path=db_path, raw_text=raw_text)
         if extra_reasons:
             analysis["reasons"].extend(extra_reasons)
         if rel_reasons:
             analysis["reasons"].extend(rel_reasons)
+        if contract_reasons:
+            analysis["reasons"].extend(contract_reasons)
 
         deadline_note, is_urgent_deadline = _compute_deadline_note(bill.get("due_date", ""))
         if is_urgent_deadline and analysis["urgency"] == "normal":
@@ -465,6 +472,7 @@ def run_agent(
             "anomalies": combined_flags,
             "evidence": evidence_list,
             "relationships": item_rels,
+            "contract_terms": contract_terms,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",
