@@ -9,7 +9,9 @@ from src.extractor import extract_document
 from src.intelligence.contracts import analyze_contract_terms
 from src.intelligence.spending import analyze_spending_patterns
 from src.resolution.case_manager import sync_case_for_item
+from src.resolution.case_manager import _default_cases_path, load_cases
 from src.resolution.disputes import build_dispute_package
+from src.resolution.reminders import build_reminders
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
@@ -514,6 +516,7 @@ def run_agent(
         "killed_early": killed_early,
         "relationships": relationships,
         "spending_report": spending_report,
+        "reminders": build_reminders(trace_events, cases_store=load_cases(_default_cases_path(db_path))),
         "events": trace_events,
     }
 
