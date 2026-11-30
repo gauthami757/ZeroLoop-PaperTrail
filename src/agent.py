@@ -9,6 +9,7 @@ from src.extractor import extract_document
 from src.intelligence.contracts import analyze_contract_terms
 from src.intelligence.spending import analyze_spending_patterns
 from src.resolution.case_manager import sync_case_for_item
+from src.resolution.disputes import build_dispute_package
 from src.intelligence.relationships import find_document_relationships
 from src.pdf_reader import extract_pdf_pages, split_multi_invoice_text
 from src.safety import (
@@ -462,6 +463,15 @@ def run_agent(
             bill_id=bill_id,
         )
 
+        dispute_pkg = build_dispute_package(
+            bill=bill,
+            analysis=combined_analysis,
+            relationships=item_rels,
+            contract_terms=contract_terms,
+            historical_bills=historical_bills,
+        )
+        if dispute_pkg:
+            analysis["reasons"].append(f"[DISPUTE_PACKAGE] {dispute_pkg['letter_draft_summary']}")
         case_record = sync_case_for_item(
             vendor=bill.get("vendor", ""),
             invoice_no=bill.get("invoice_no", ""),
@@ -489,6 +499,7 @@ def run_agent(
             "relationships": item_rels,
             "contract_terms": contract_terms,
             "case": case_record,
+            "dispute": dispute_pkg,
             "injections_blocked": len(inj_patterns),
             "outbox_draft": str(draft_path),
             "outbound_status": "PENDING_HUMAN_APPROVAL",
