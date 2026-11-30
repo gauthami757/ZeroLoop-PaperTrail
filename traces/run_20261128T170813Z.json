@@ -1,0 +1,30 @@
+{
+  "run_id": "run_20261128T170813Z",
+  "files_seen": 3,
+  "processed": 0,
+  "skipped_already_processed": 3,
+  "flagged": 0,
+  "killed_early": false,
+  "events": [
+    {
+      "step": "start_run",
+      "run_id": "run_20261128T170813Z",
+      "mode": "mock"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "bill_nov.txt",
+      "file_hash": "ff0c6520baab"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "bill_oct.txt",
+      "file_hash": "84180bdeadc8"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "notice_new.txt",
+      "file_hash": "8162723cc9e1"
+    }
+  ]
+}

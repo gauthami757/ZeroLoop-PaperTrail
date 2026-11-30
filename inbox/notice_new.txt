@@ -1,0 +1,5 @@
+Vendor: CloudStream Pro
+Invoice No: CSP-2026-12
+Amount: 1499 INR
+Due Date: 2026-12-03
+Category: subscription

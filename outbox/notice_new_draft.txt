@@ -1,0 +1,27 @@
+=== PAPERTRAIL ACTION PACKAGE (DRAFT - REQUIRES HUMAN APPROVAL) ===
+Outbound Status: PENDING_HUMAN_APPROVAL (Action 'send_email' requires explicit human approval.)
+Vendor: CloudStream Pro
+Invoice No: CSP-2026-12
+Amount: 1499.0 INR
+Payment Destination Ref: None detected
+Deadline Status: URGENT: Due in 5 day(s) (2026-12-03)
+Category: subscription
+Urgency: high
+Recommended Action: review_renewal_terms
+Prompt Injection Detected: 0 pattern(s) blocked
+
+--- At-a-Glance Summary ---
+- CloudStream Pro bill/notice (subscription) for 1499.00 INR, due 2026-12-03.
+
+--- Findings & Anomaly Reasons ---
+- Renewal for 'CloudStream Pro' (subscription) is due in 5 day(s); review cancellation or plan terms immediately.
+
+--- Evidence & Source References ---
+- [RENEWAL_NOTICE] Field: category / due_date | Page 1 | Snippet: "Due Date: 2026-12-03" -> Renewal for 'CloudStream Pro' (subscription) is due in 5 day(s); review cancellation or plan terms immediately.
+
+--- Tailored Action Draft (Do Not Send Without Review) ---
+Subject: Subscription / Contract Renewal Review - CloudStream Pro (Ref: CSP-2026-12)
+Hello CloudStream Pro Support Team,
+Regarding upcoming renewal notice CSP-2026-12 for 1499.0 INR (URGENT: Due in 5 day(s) (2026-12-03)), please confirm current cancellation terms and available plan options prior to renewal.
+Regards,
+Account Holder (Pending Human Approval)

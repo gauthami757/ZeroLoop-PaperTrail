@@ -1,0 +1,52 @@
+{
+  "run_id": "run_20261128T170353Z",
+  "files_seen": 3,
+  "processed": 1,
+  "skipped_already_processed": 2,
+  "flagged": 1,
+  "killed_early": false,
+  "events": [
+    {
+      "step": "start_run",
+      "run_id": "run_20261128T170353Z",
+      "mode": "mock"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "bill_nov.txt",
+      "file_hash": "ff0c6520baab"
+    },
+    {
+      "step": "skip_duplicate_file",
+      "file": "bill_oct.txt",
+      "file_hash": "84180bdeadc8"
+    },
+    {
+      "step": "processed_file",
+      "bill_id": 3,
+      "file": "notice_new.txt",
+      "output_stem": "notice_new",
+      "page_count": 1,
+      "vendor": "CloudStream Pro",
+      "amount": 1499.0,
+      "currency": "INR",
+      "payment_ref": "",
+      "deadline_note": "URGENT: Due in 5 day(s) (2026-12-03)",
+      "anomalies": [
+        "RENEWAL_NOTICE"
+      ],
+      "evidence": [
+        {
+          "anomaly": "RENEWAL_NOTICE",
+          "field": "category / due_date",
+          "page": 1,
+          "snippet": "Due Date: 2026-12-03",
+          "detail": "Renewal for 'CloudStream Pro' (subscription) is due in 5 day(s); review cancellation or plan terms immediately."
+        }
+      ],
+      "injections_blocked": 0,
+      "outbox_draft": "outbox\\notice_new_draft.txt",
+      "outbound_status": "PENDING_HUMAN_APPROVAL"
+    }
+  ]
+}
